@@ -38,7 +38,7 @@ jobs:
             os: ubuntu-latest
             arch: x86
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
       - name: Install 32-bit runtime libraries (i386)
         if: matrix.arch == 'x86'
         run: |
