@@ -67,8 +67,8 @@ _border_parts(b::AbstractVector{<:AbstractArray}) = b
 
 _check_border_rhs(g, m) =
     m == 1 || length(g) == m || throw(
-        DimensionMismatch("g has length $(length(g)), expected $m to match the border width")
-    )
+    DimensionMismatch("g has length $(length(g)), expected $m to match the border width")
+)
 
 """
     BorderedLinearSolution(v, σ, retcode)
