@@ -10,6 +10,7 @@ SciMLBase = "0bca4576-84f4-4d90-8ffe-ffa030f20462"
 SciMLOperators = "c0aeaf25-5076-4817-a8d5-81caf7dfa961"
 
 [compat]
+LinearAlgebra = "1.10"
 LinearSolve = "5"
 SciMLBase = "3"
 SciMLOperators = "1"
