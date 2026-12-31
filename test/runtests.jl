@@ -1,8 +1,9 @@
 using BorderedLinearSolve
-using LinearAlgebra, SparseArrays, Random, Test
+using LinearAlgebra, SparseArrays, Test
 using LinearSolve: LUFactorization, KrylovJL_GMRES
 using SciMLOperators: FunctionOperator
 using SciMLBase: successful_retcode
+using StableRNGs: StableRNG
 
 struct BulkOnlyMatrix{T} <: DenseMatrix{T}
     data::Matrix{T}
@@ -21,13 +22,12 @@ function reference(J, b, c, d, f, g)
 end
 
 @testset "BorderedLinearSolve" begin
-    Random.seed!(560)
-
     @testset "bordering matches the assembled system" begin
+        rng = StableRNG(560)
         for n in (5, 50)
-            J = rand(n, n) + n * I
-            b = rand(n); c = rand(n); d = 1.5
-            f = rand(n); g = 0.7
+            J = rand(rng, n, n) + n * I
+            b = rand(rng, n); c = rand(rng, n); d = 1.5
+            f = rand(rng, n); g = 0.7
             vref, σref = reference(J, b, c, d, f, g)
 
             sol = solve(BorderedLinearProblem(J, b, c, d, f, g), BorderingBLS())
@@ -38,10 +38,11 @@ end
     end
 
     @testset "direct assembly matches too" begin
+        rng = StableRNG(561)
         n = 20
-        J = rand(n, n) + n * I
-        b = rand(n); c = rand(n); d = 2.0
-        f = rand(n); g = -0.3
+        J = rand(rng, n, n) + n * I
+        b = rand(rng, n); c = rand(rng, n); d = 2.0
+        f = rand(rng, n); g = -0.3
         vref, σref = reference(J, b, c, d, f, g)
 
         sol = solve(BorderedLinearProblem(J, b, c, d, f, g), DirectBLS())
@@ -97,9 +98,8 @@ end
         # This is the reason the package exists, so it is asserted rather than assumed:
         # after the first inner solve the cache is no longer fresh, meaning the second
         # solve reuses the factorization instead of rebuilding it.
-        n = 30
-        J = rand(n, n) + n * I
-        prob = BorderedLinearProblem(J, rand(n), rand(n), 1.0, rand(n), 0.5)
+        J = [4.0 1.0 2.0; 2.0 5.0 1.0; 1.0 1.0 4.0]
+        prob = BorderedLinearProblem(J, [1.0, 0.5, 0.25], [0.5, 0.25, 1.0], 1.0, [0.25, 1.0, 0.5], 0.5)
         cache = init(prob, BorderingBLS(LUFactorization()))
         @test cache.inner.isfresh
         solve!(cache)
@@ -109,8 +109,10 @@ end
     @testset "a sparse J works and keeps J sparse" begin
         n = 60
         J = spdiagm(-1 => -ones(n - 1), 0 => 4ones(n), 1 => -ones(n - 1))
-        b = rand(n); c = rand(n); d = 1.0
-        f = rand(n); g = 0.25
+        b = collect(range(0.2, 0.8; length = n))
+        c = collect(range(0.7, 0.1; length = n))
+        f = collect(range(-0.3, 0.9; length = n))
+        d = 1.0; g = 0.25
         vref, σref = reference(J, b, c, d, f, g)
 
         sol = solve(BorderedLinearProblem(J, b, c, d, f, g), BorderingBLS())
@@ -119,10 +121,11 @@ end
     end
 
     @testset "an iterative inner solver works" begin
+        rng = StableRNG(562)
         n = 40
-        J = rand(n, n) + n * I
-        b = rand(n); c = rand(n); d = 1.0
-        f = rand(n); g = 0.1
+        J = rand(rng, n, n) + n * I
+        b = rand(rng, n); c = rand(rng, n); d = 1.0
+        f = rand(rng, n); g = 0.1
         vref, σref = reference(J, b, c, d, f, g)
 
         sol = solve(
@@ -136,12 +139,13 @@ end
     @testset "BEC+k corrects a nearly singular J" begin
         # Block elimination loses accuracy as J approaches singular, which is exactly
         # where continuation spends its time. The correction sweeps should recover it.
+        rng = StableRNG(563)
         n = 30
-        U, _ = qr(rand(n, n))
+        U, _ = qr(rand(rng, n, n))
         svals = vcat(1.0e-11, range(1.0, 2.0; length = n - 1))
         J = Matrix(U) * Diagonal(svals) * Matrix(U)'
-        b = rand(n); c = rand(n); d = 1.0
-        f = rand(n); g = 0.4
+        b = rand(rng, n); c = rand(rng, n); d = 1.0
+        f = rand(rng, n); g = 0.4
         vref, σref = reference(J, b, c, d, f, g)
 
         plain = solve(BorderedLinearProblem(J, b, c, d, f, g), BorderingBLS(k = 0))
@@ -153,14 +157,15 @@ end
     end
 
     @testset "a wide border" begin
+        rng = StableRNG(564)
         n, m = 8, 2
-        J = rand(n, n) + n * I
+        J = rand(rng, n, n) + n * I
         # A wide border is a tuple of states. It is not inferred from an array's
         # shape, because a state can itself be a matrix.
-        bt = ntuple(_ -> rand(n), m)
-        ct = ntuple(_ -> rand(n), m)
-        d = rand(m, m)
-        f = rand(n); g = rand(m)
+        bt = ntuple(_ -> rand(rng, n), m)
+        ct = ntuple(_ -> rand(rng, n), m)
+        d = [1.2 0.3; 0.4 1.5]
+        f = rand(rng, n); g = [0.6, 0.8]
         M = [reduce(hcat, collect(bt)); ]
         M = [J reduce(hcat, collect(bt)); reduce(hcat, collect(ct))' d]
         xref = M \ vcat(f, g)
@@ -188,9 +193,10 @@ end
         # The GPU run found LUFactorization returning a wrong answer with a Success
         # retcode, which this suite could not have caught: the only test using an
         # explicit inner algorithm checked cache state, never correctness.
+        rng = StableRNG(565)
         n = 40
-        J = rand(n, n) + n * I
-        b = rand(n); c = rand(n); d = 1.7; f = rand(n); g = 0.35
+        J = rand(rng, n, n) + n * I
+        b = rand(rng, n); c = rand(rng, n); d = 1.7; f = rand(rng, n); g = 0.35
         vref, σref = reference(J, b, c, d, f, g)
 
         for (name, inner) in (
@@ -213,9 +219,10 @@ end
     @testset "the caller's arrays are not mutated" begin
         # A solve that overwrites `b` in place would destroy the problem the user
         # handed us, and corrupt the BEC+k residual, which re-reads it.
+        rng = StableRNG(566)
         n = 30
-        J = rand(n, n) + n * I
-        b = rand(n); c = rand(n); d = 1.0; f = rand(n); g = 0.5
+        J = rand(rng, n, n) + n * I
+        b = rand(rng, n); c = rand(rng, n); d = 1.0; f = rand(rng, n); g = 0.5
         J0, b0, c0, f0 = copy(J), copy(b), copy(c), copy(f)
 
         for inner in (nothing, LUFactorization(), KrylovJL_GMRES())
@@ -233,7 +240,10 @@ end
         # and only the inner solve sees a flattened form.
         N = 4
         a = 3.0
-        f2 = rand(N, N); b2 = rand(N, N); c2 = rand(N, N); d2 = 1.7; g2 = 0.3
+        f2 = [0.9 0.4 0.2 0.6; 0.3 0.8 0.1 0.4; 0.5 0.1 0.7 0.2; 0.6 0.5 0.4 0.8]
+        b2 = [0.3 0.1 0.2 0.4; 0.4 0.2 0.5 0.7; 0.8 0.6 0.3 0.2; 0.1 0.3 0.4 0.6]
+        c2 = [0.2 0.6 0.4 0.5; 0.7 0.1 0.3 0.2; 0.5 0.4 0.1 0.3; 0.3 0.2 0.8 0.1]
+        d2 = 1.7; g2 = 0.3
 
         apply(v, u, p, t) = a .* v
         apply(w, v, u, p, t) = (w .= a .* v; w)
@@ -256,14 +266,14 @@ end
 
     @testset "shape errors are caught" begin
         n = 5
-        J = rand(n, n)
+        J = zeros(n, n)
         # `J` is only applied and solved against, so it is deliberately not checked:
         # it may be matrix-free. The border is checked against the state instead.
         @test_throws DimensionMismatch BorderedLinearProblem(
-            J, rand(n + 1), rand(n), 1.0, rand(n), 1.0
+            J, zeros(n + 1), zeros(n), 1.0, zeros(n), 1.0
         )
         @test_throws DimensionMismatch BorderedLinearProblem(
-            J, rand(n), rand(n), 1.0, rand(n + 1), 1.0
+            J, zeros(n), zeros(n), 1.0, zeros(n + 1), 1.0
         )
     end
 end
