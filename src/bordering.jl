@@ -71,16 +71,12 @@ function _bec(cache::BorderedCache, f, g)
     prob = cache.prob
     x1, ok = _solve_with(cache, f)
 
-    parts = _border_parts(prob.b)
-    Δ = map(parts) do bi
-        δ, okᵢ = _solve_with(cache, bi)
-        ok &= okᵢ
-        δ
-    end
+    solves = map(bi -> _solve_with(cache, bi), _border_parts(prob.b))
+    Δ = map(first, solves)
 
     σ = _border_solve(prob, x1, Δ, g)
     v = x1 - _combine(Δ, σ)
-    return v, σ, ok ? ReturnCode.Success : ReturnCode.Failure
+    return v, σ, ok && all(last, solves) ? ReturnCode.Success : ReturnCode.Failure
 end
 
 # `c'x` over states of any shape.

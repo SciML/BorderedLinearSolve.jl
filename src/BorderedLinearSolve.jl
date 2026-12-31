@@ -25,6 +25,7 @@ module BorderedLinearSolve
 
 using LinearAlgebra
 using LinearSolve: LinearSolve, LinearProblem, init, solve!
+using PrecompileTools: @setup_workload, @compile_workload
 using SciMLBase: SciMLBase, ReturnCode, solve
 using SciMLOperators: FunctionOperator
 
@@ -37,5 +38,15 @@ include("flatten.jl")
 include("bordering.jl")
 include("direct.jl")
 include("interface.jl")
+
+@setup_workload begin
+    J = [4.0 1.0; 1.0 3.0]
+    b, c, f = [1.0, -1.0], [2.0, 1.0], [3.0, 0.0]
+    @compile_workload begin
+        prob = BorderedLinearProblem(J, b, c, 3.0, f, 0.5)
+        solve(prob, BorderingBLS())
+        solve(prob, DirectBLS())
+    end
+end
 
 end
