@@ -29,9 +29,6 @@ jobs:
         arch: [x64]
         include:
           - version: '1'
-            os: macos-latest
-            arch: aarch64
-          - version: '1'
             os: windows-latest
             arch: x64
           - version: '1'
