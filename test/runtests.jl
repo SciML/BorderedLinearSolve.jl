@@ -4,6 +4,14 @@ using LinearSolve: LUFactorization, KrylovJL_GMRES
 using SciMLOperators: FunctionOperator
 using SciMLBase: successful_retcode
 
+struct BulkOnlyMatrix{T} <: DenseMatrix{T}
+    data::Matrix{T}
+end
+
+Base.size(A::BulkOnlyMatrix) = size(A.data)
+Base.Matrix(A::BulkOnlyMatrix) = copy(A.data)
+Base.getindex(::BulkOnlyMatrix, ::Vararg{Int}) = error("scalar indexing is not supported")
+
 # Reference: assemble the bordered matrix and solve it densely. Everything below is
 # checked against this rather than against another code path in the package.
 function reference(J, b, c, d, f, g)
@@ -39,6 +47,50 @@ end
         sol = solve(BorderedLinearProblem(J, b, c, d, f, g), DirectBLS())
         @test sol.v ≈ vref rtol = 1.0e-9
         @test sol.σ ≈ σref rtol = 1.0e-9
+    end
+
+    @testset "direct assembly preserves promotion and conjugation" begin
+        J = Float32[4 3; 1 4]
+        b = [0.5, 1.0]
+        c = ComplexF32[1 + 2im, -1 + im]
+        d = 3.0f0
+        f = ComplexF64[3, 4]
+        g = 0.5 + 0.25im
+        expected = [J b; c' d]
+        for op in (J, view(J, :, :), sparse(J))
+            prob = BorderedLinearProblem(op, b, c, d, f, g)
+            assembled = BorderedLinearSolve._assemble(prob)
+            @test eltype(assembled) === eltype(expected) === ComplexF64
+            @test assembled == expected
+            sol = solve(prob, DirectBLS())
+            @test successful_retcode(sol)
+            @test vcat(sol.v, sol.σ) ≈ expected \ vcat(f, g)
+        end
+
+        empty_state = Float64[]
+        empty_prob = BorderedLinearProblem(zeros(0, 0), empty_state, empty_state, 2.0, empty_state, 4.0)
+        empty_sol = solve(empty_prob, DirectBLS())
+        @test successful_retcode(empty_sol)
+        @test isempty(empty_sol.v)
+        @test empty_sol.σ ≈ 2.0
+
+        bad_prob = BorderedLinearProblem(zeros(1, 2), b, c, d, f, g)
+        @test_throws DimensionMismatch solve(bad_prob, DirectBLS())
+    end
+
+    @testset "direct assembly uses bulk conversion for custom dense matrices" begin
+        J = [4.0 3.0; 1.0 4.0]
+        b, c, f = [0.5, 1.0], [1.0, -1.0], [3.0, 4.0]
+        d, g = 3.0, 0.5
+        vref, σref = reference(J, b, c, d, f, g)
+        prob = BorderedLinearProblem(BulkOnlyMatrix(J), b, c, d, f, g)
+        alg = DirectBLS()
+        for solve_problem in (p -> solve(p, alg), p -> solve!(init(p, alg)))
+            sol = solve_problem(prob)
+            @test successful_retcode(sol)
+            @test sol.v ≈ vref
+            @test sol.σ ≈ σref
+        end
     end
 
     @testset "the inner cache is reused across the two solves" begin

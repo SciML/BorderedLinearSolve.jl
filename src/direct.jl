@@ -23,6 +23,31 @@ end
 SciMLBase.init(prob::BorderedLinearProblem, alg::DirectBLS; kwargs...) =
     DirectCache(alg, prob)
 
+function _assemble(
+        prob::BorderedLinearProblem{
+            <:Matrix{<:Number}, <:Vector{<:Number}, <:Vector{<:Number}, <:Number,
+        }
+    )
+    J, b, ct, d = prob.J, prob.b, prob.c', prob.d
+    n, m = size(J)
+    length(b) == n && length(ct) == m ||
+        throw(DimensionMismatch(lazy"the border sizes must match the dimensions of J"))
+
+    T = promote_type(eltype(J), eltype(b), eltype(ct), typeof(d))
+    M = Matrix{T}(undef, n + 1, m + 1)
+    @inbounds for (j, jJ) in enumerate(axes(J, 2)), (i, iJ) in enumerate(axes(J, 1))
+        M[i, j] = J[iJ, jJ]
+    end
+    @inbounds for (i, bi) in enumerate(b)
+        M[i, m + 1] = bi
+    end
+    @inbounds for (j, cj) in enumerate(ct)
+        M[n + 1, j] = cj
+    end
+    M[n + 1, m + 1] = d
+    return M
+end
+
 function _assemble(prob::BorderedLinearProblem)
     m = _border_width(prob.b)
     bcols = reduce(hcat, [vec(x) for x in _border_parts(prob.b)])
