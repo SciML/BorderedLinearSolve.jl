@@ -25,7 +25,7 @@ SciMLBase.init(prob::BorderedLinearProblem, alg::DirectBLS; kwargs...) =
 
 function _assemble(
         prob::BorderedLinearProblem{
-            <:StridedMatrix{<:Number}, <:StridedVector{<:Number}, <:StridedVector{<:Number}, <:Number,
+            <:Matrix{<:Number}, <:Vector{<:Number}, <:Vector{<:Number}, <:Number,
         }
     )
     J, b, ct, d = prob.J, prob.b, prob.c', prob.d
